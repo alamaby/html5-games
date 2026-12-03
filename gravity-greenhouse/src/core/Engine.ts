@@ -1,7 +1,10 @@
 import * as THREE from 'three';
-import { EnvironmentSimulation } from '../simulation/EnvironmentSimulation';
+import { ENV_FIXED_DT, EnvironmentSimulation } from '../simulation/EnvironmentSimulation';
+import { FloraSimulation } from '../simulation/FloraSimulation';
 import { SolarSimulation } from '../simulation/SolarSimulation';
 import type {
+  FloraEvent,
+  FloraSpeciesId,
   GlobalTelemetry,
   SimulationSpeed,
   SurfaceOverlayMode,
@@ -9,6 +12,7 @@ import type {
 } from '../simulation/types';
 import { AsteroidBuilder, type AsteroidBuildResult } from '../world/AsteroidBuilder';
 import { AsteroidSurfaceVisualizer } from '../world/AsteroidSurfaceVisualizer';
+import { FloraRenderer } from '../world/FloraRenderer';
 import { Starfield } from '../world/Starfield';
 import { TileHighlightOverlay } from '../world/TileHighlightOverlay';
 import { TilePicker } from './TilePicker';
@@ -18,6 +22,7 @@ export interface EngineCallbacks {
   onSelectionChange?: (snapshot: TileSnapshot | null) => void;
   onTileUpdate?: (snapshot: TileSnapshot) => void;
   onTelemetryUpdate?: (telemetry: GlobalTelemetry) => void;
+  onFloraEvent?: (event: FloraEvent) => void;
 }
 
 /**
@@ -38,10 +43,12 @@ export class Engine {
 
   private readonly asteroid: AsteroidBuildResult;
   private readonly surfaceVisualizer: AsteroidSurfaceVisualizer;
+  private readonly floraRenderer: FloraRenderer;
   private readonly starfield: Starfield;
   private readonly highlightOverlay: TileHighlightOverlay;
   private readonly solarSimulation: SolarSimulation;
   private readonly environmentSimulation: EnvironmentSimulation;
+  private readonly floraSimulation: FloraSimulation;
   private readonly rotator: TrackballRotator;
   private readonly picker: TilePicker;
   private readonly callbacks: EngineCallbacks;
@@ -101,11 +108,18 @@ export class Engine {
     this.environmentSimulation = new EnvironmentSimulation(this.asteroid.tiles);
     this.environmentSimulation.seedInitialThermalEquilibrium();
 
+    this.floraSimulation = new FloraSimulation(this.asteroid.tiles);
+    this.floraSimulation.seedStarterFlora();
+
     this.surfaceVisualizer = new AsteroidSurfaceVisualizer(
       this.asteroid.mesh.geometry,
       this.asteroid.tiles,
     );
     this.surfaceVisualizer.updateColors();
+
+    this.floraRenderer = new FloraRenderer(this.asteroid.tiles);
+    this.floraRenderer.syncFromTiles();
+    this.asteroid.group.add(this.floraRenderer.group);
 
     this.rotator = new TrackballRotator(this.canvas, this.asteroid.group, this.camera, {
       minDistance: 4.0,
@@ -154,7 +168,7 @@ export class Engine {
     this.scene.add(sunLight);
     this.scene.add(sunLight.target);
 
-    // Cahaya lingkungan gelap kebiruan berintensitas rendah agar siluet sisi Dark & lapisan es
+    // Cahaya lingkungan gelap kebiruan berintensitas rendah agar siluet sisi Dark & Frost Fern
     // tetap dapat dikenali saat interaksi tanpa mengaburkan batas siang-malam.
     const starlightFill = new THREE.HemisphereLight(0x5271a8, 0x101829, 0.28);
     this.scene.add(starlightFill);
@@ -170,9 +184,16 @@ export class Engine {
       this.rotator.update(dt);
       this.solarSimulation.updateSolarExposure(this.asteroid.group.quaternion);
 
-      const envTicked = this.environmentSimulation.update(dt);
-      if (envTicked) {
+      const stepsRun = this.environmentSimulation.update(dt);
+      if (stepsRun > 0) {
+        for (let step = 0; step < stepsRun; step++) {
+          const floraEvents = this.floraSimulation.stepFixed(ENV_FIXED_DT);
+          for (let e = 0; e < floraEvents.length; e++) {
+            this.callbacks.onFloraEvent?.(floraEvents[e]);
+          }
+        }
         this.surfaceVisualizer.updateColors();
+        this.floraRenderer.syncFromTiles();
       }
 
       if (this.selectedTileId !== null) {
@@ -204,16 +225,58 @@ export class Engine {
     this.callbacks.onSelectionChange?.(snapshot);
   }
 
+  public plantOnTile(tileId: number, speciesId?: FloraSpeciesId): void {
+    const targetSpecies = speciesId ?? this.floraSimulation.getSelectedSpecies();
+    const result = this.floraSimulation.plant(tileId, targetSpecies);
+    if (!result.ok) {
+      return;
+    }
+    this.floraRenderer.syncFromTiles();
+    if (result.event) {
+      this.callbacks.onFloraEvent?.(result.event);
+    }
+    this.refreshSelectedTileAndTelemetry();
+  }
+
+  public harvestTile(tileId: number): void {
+    const result = this.floraSimulation.harvest(tileId);
+    if (!result.ok) {
+      return;
+    }
+    this.floraRenderer.syncFromTiles();
+    this.surfaceVisualizer.updateColors();
+    if (result.event) {
+      this.callbacks.onFloraEvent?.(result.event);
+    }
+    this.refreshSelectedTileAndTelemetry();
+  }
+
+  public removeOrCompostTile(tileId: number): void {
+    const result = this.floraSimulation.removeOrCompost(tileId);
+    if (!result.ok) {
+      return;
+    }
+    this.floraRenderer.syncFromTiles();
+    this.surfaceVisualizer.updateColors();
+    if (result.event) {
+      this.callbacks.onFloraEvent?.(result.event);
+    }
+    this.refreshSelectedTileAndTelemetry();
+  }
+
+  public selectSpecies(species: FloraSpeciesId): void {
+    this.floraSimulation.setSelectedSpecies(species);
+    this.emitTelemetry();
+  }
+
+  public getSelectedTileId(): number | null {
+    return this.selectedTileId;
+  }
+
   public resetOrientation(): void {
     this.rotator.resetView();
     this.solarSimulation.updateSolarExposure(this.asteroid.group.quaternion);
-    if (this.selectedTileId !== null) {
-      const snapshot = this.solarSimulation.getTileSnapshot(this.selectedTileId);
-      if (snapshot) {
-        this.callbacks.onTileUpdate?.(snapshot);
-      }
-    }
-    this.emitTelemetry();
+    this.refreshSelectedTileAndTelemetry();
   }
 
   public togglePaused(): boolean {
@@ -243,7 +306,18 @@ export class Engine {
       isPaused: this.environmentSimulation.getPaused(),
       speed: this.environmentSimulation.getSpeed(),
       overlayMode: this.surfaceVisualizer.getMode(),
+      flora: this.floraSimulation.getInventorySnapshot(),
     };
+  }
+
+  private refreshSelectedTileAndTelemetry(): void {
+    if (this.selectedTileId !== null) {
+      const snapshot = this.solarSimulation.getTileSnapshot(this.selectedTileId);
+      if (snapshot) {
+        this.callbacks.onTileUpdate?.(snapshot);
+      }
+    }
+    this.emitTelemetry();
   }
 
   private emitTelemetry(): void {
@@ -261,6 +335,7 @@ export class Engine {
     this.rotator.dispose();
     this.picker.dispose();
     this.highlightOverlay.dispose();
+    this.floraRenderer.dispose();
     this.starfield.dispose();
 
     this.asteroid.mesh.geometry.dispose();

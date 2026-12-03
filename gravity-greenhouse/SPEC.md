@@ -47,14 +47,17 @@ gravity-greenhouse/
     ├── world/
     │   ├── AsteroidBuilder.ts           # Geometri Icosahedron detail 2, displacement, adjacency graph
     │   ├── AsteroidSurfaceVisualizer.ts # Pewarnaan vertex dinamis (Natural, Moisture, Temp, Nutrients)
+    │   ├── FloraRenderer.ts             # Geometri flora prosedural low-poly (3 InstancedMesh)
     │   ├── TileHighlightOverlay.ts      # Visual highlight hover & selected anti z-fighting
     │   └── Starfield.ts                 # Latar belakang starfield prosedural berbasis Points
     ├── simulation/
-    │   ├── types.ts                     # Kontrak tipe data Tile, SolarZone, SurfaceOverlayMode, Snapshot
+    │   ├── types.ts                     # Kontrak tipe data Tile, Flora, Inventory, Snapshot
+    │   ├── FloraCatalog.ts              # Definisi 3 spesies (Sunbloom, Twilight Moss, Frost Fern)
     │   ├── SolarSimulation.ts           # Kalkulasi solarExposure & klasifikasi zona surya
-    │   └── EnvironmentSimulation.ts     # Dinamika suhu, evaporasi, kondensasi es, difusi, & nutrien
+    │   ├── EnvironmentSimulation.ts     # Dinamika suhu, evaporasi, kondensasi es, difusi, & nutrien
+    │   └── FloraSimulation.ts           # Pertumbuhan, stres, panen, & penyebaran benih ke tetangga
     └── ui/
-        └── TileInspectorHud.ts          # HUD inspektor tile, kontrol kecepatan/pause, & mode overlay
+        └── TileInspectorHud.ts          # HUD inspektor, tanam/panen, seed dock, & kontrol simulasi
 ```
 
 ### Diagram Arsitektur & Alur Data
@@ -165,6 +168,24 @@ flowchart LR
 > **Analisis Stabilitas Numerik & Limitasi Fase 2:**
 > Untuk skema difusi eksplisit pada graf berderajat `d = 3`, syarat kestabilan numerik adalah `diffusionRate * FIXED_DT * d < 0.5`. Dengan `diffusionRate = 0.24` dan `FIXED_DT = 0.1`, nilai `0.24 × 0.1 × 3 = 0.072` jauh di bawah batas `0.5`, sehingga simulasi dijamin bebas osilasi. Limitasi yang disadari: saat kecepatan `4x` tanpa rotasi pemain, sisi *Sunlit* akan mengering cukup cepat dalam ~30–40 detik — ini memang disengaja untuk melatih pemain memutar asteroid secara berkala sebelum flora hadir di Fase 3.
 
+### 4.9 Sistem Flora & Ekologi Fase 3 (`src/simulation/FloraCatalog.ts`, `src/simulation/FloraSimulation.ts`, `src/world/FloraRenderer.ts`)
+- Tiga spesies prosedural *low-poly* dengan relung ekologi kontras di sepanjang garis *terminator*:
+  1. **Sunbloom** (*Sun-lover*): Tumbuh cepat di zona *Sunlit* (`+20°C..+52°C`), konsumsi air tinggi, panen bernilai biomassa tinggi (`+28`).
+  2. **Twilight Moss** (*Terminator stabilizer*): Tumbuh optimal di zona *Twilight* (`0°C..+30°C`), hemat air, dan **memulihkan nutrien tanah** (`+0.35 %/s`) saat sehat.
+  3. **Frost Fern** (*Cryoflora*): Tumbuh di zona *Dark* (`-58°C..+4°C`) dan **meningkatkan kondensasi embun beku** (`+0.55 %/s`) pada tile tempat ia tumbuh.
+- **Siklus Hidup & Stres**:
+  - Evaluasi kecocokan kondisi tile (`suitability`: `0..1`) memengaruhi laju pertumbuhan (`Sprout` → `Growing` → `Mature`).
+  - Saat kondisi di luar batas toleransi (`suitability < 0.45`), tanaman masuk status stres dengan diagnosa spesifik (*Kurang Cahaya*, *Terlalu Panas*, *Terlalu Dingin*, *Kekeringan*, *Nutrien Rendah*) dan kesehatannya menurun hingga `Withered` bila dibiarkan.
+- **Penyebaran Benih Alami (*Seed Spread*)**:
+  - Tanaman `Mature` yang sehat (`health >= 70%`) menghitung mundur timer penyebaran; saat tercapai, ia menumbuhkan tunas baru secara otomatis pada tile tetangga kosong (`neighborIds`) dengan kecocokan tertinggi (`suitability >= 0.55`).
+- **Rendering Hemat Draw-Call (`FloraRenderer`)**:
+  - Setiap spesies dibangun secara prosedural dari primitif *low-poly* dengan `vertexColors` yang digabung melalui `BufferGeometryUtils.mergeGeometries`, lalu dirender menggunakan **1 `THREE.InstancedMesh` per spesies** (total hanya 3 *draw call* untuk hingga 180 tanaman).
+  - Setiap instance disejajarkan otomatis ke `tile.localCenter` dan `tile.localNormal`, dengan skala mengikuti progres `growth` serta *instance color tint* untuk membedakan status sehat, matang panen, stres, dan layu.
+
+> **Risiko & Pertimbangan Keseimbangan Fase 3:**
+> - Karena *Sunbloom* menyedot air cukup cepat di sisi *Sunlit* sementara *Frost Fern* menangkap kelembapan di sisi *Dark*, pemain didorong memutar asteroid secara berkala atau menanam *Twilight Moss* di perbatasan untuk menjaga kelembapan dan nutrien.
+> - *InstancedMesh* menonaktifkan `raycast` (`raycast = () => {}`) agar klik pada tajuk tanaman tetap mengenai segitiga permukaan asteroid di bawahnya secara presisi tanpa memblokir seleksi tile.
+
 ---
 
 ## 5. Roadmap Bertahap
@@ -172,10 +193,9 @@ flowchart LR
 | Fase | Ruang Lingkup | Status |
 |---|---|---|
 | **Fase 1** | Fondasi Vite+TS+Three.js, `AsteroidBuilder` (180 tile, adjacency), kamera terkunci *terminator*, *quaternion trackball* + zoom, starfield, raycasting hover/klik, HUD inspektor real-time. | **Selesai** |
-| **Fase 2** | Dinamika lingkungan (inersia termal, evaporasi di Sunlit, kondensasi es di Dark, difusi lateral *thaw-gated* antar `neighborIds`, siklus nutrien, pewarnaan vertex dinamis 4 mode, kontrol waktu simulasi). | **Implementasi Saat Ini** |
-| **Fase 3** | Flora prosedural *low-poly* (spesies tanaman Sun-lover, Twilight-moss, Frost-fern), sistem tanam/panen, pertumbuhan berbasis kondisi tile, dan penyebaran benih ke tetangga. | Menunggu Fase 2 |
-| **Fase 4** | Struktur rumah kaca prosedural (kubah kaca, cermin surya, penampung air), sumber daya, misi/ekosistem seimbang, dan audio prosedural Web Audio API. | Direncanakan |
+| **Fase 2** | Dinamika lingkungan (inersia termal, evaporasi di Sunlit, kondensasi es di Dark, difusi lateral *thaw-gated* antar `neighborIds`, siklus nutrien, pewarnaan vertex dinamis 4 mode, kontrol waktu simulasi). | **Selesai** |
+| **Fase 3** | Flora prosedural *low-poly* (`Sunbloom`, `Twilight Moss`, `Frost Fern` via `InstancedMesh`), sistem tanam/panen/kompos, pertumbuhan & stres berbasis kondisi tile, umpan balik ekologi ke tanah, dan penyebaran benih otomatis ke `neighborIds`. | **Implementasi Saat Ini** |
+| **Fase 4** | Struktur rumah kaca prosedural (kubah kaca, cermin surya, penampung air), sumber daya, misi/ekosistem seimbang, dan audio prosedural Web Audio API. | Menunggu Fase 3 |
 
 > **Risiko Teknis yang Perlu Diwaspadai di Fase Mendatang:**
-> - Pada Fase 3, penambahan ratusan objek flora prosedural sebaiknya memanfaatkan `InstancedMesh` atau *geometry merging* per spesies agar *draw call* tetap rendah.
-> - Keseimbangan laju evaporasi vs kondensasi di Fase 2 mungkin perlu di-tuning ulang setelah konsumsi air oleh tanaman ditambahkan pada Fase 3.
+> - Pada Fase 4, struktur rumah kaca (kubah kaca/cermin) perlu memodifikasi paparan surya efektif atau laju evaporasi pada tile dan tetangganya tanpa merusak urutan *double-buffer* `EnvironmentSimulation`.

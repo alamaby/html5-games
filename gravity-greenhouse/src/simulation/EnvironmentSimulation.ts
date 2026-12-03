@@ -127,11 +127,12 @@ export class EnvironmentSimulation {
 
   /**
    * Memajukan simulasi berdasarkan delta waktu frame (detik).
-   * Mengembalikan true jika minimal satu fixed tick dieksekusi (sinyal untuk memperbarui visual warna).
+   * Mengembalikan jumlah fixed tick yang dieksekusi agar subsistem lain (seperti flora)
+   * berjalan sinkron pada langkah waktu yang sama.
    */
-  public update(deltaSeconds: number): boolean {
+  public update(deltaSeconds: number): number {
     if (this.isPaused) {
-      return false;
+      return 0;
     }
 
     const clampedDt = Math.min(deltaSeconds, 0.25);
@@ -149,7 +150,7 @@ export class EnvironmentSimulation {
       this.accumulator = 0;
     }
 
-    return stepsRun > 0;
+    return stepsRun;
   }
 
   /**

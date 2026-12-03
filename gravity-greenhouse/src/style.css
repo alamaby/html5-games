@@ -13,6 +13,8 @@
   --zone-dark-ink: #0a1426;
   --meter-moisture: #4ea8de;
   --meter-nutrients: #76c893;
+  --meter-growth: #a3e635;
+  --meter-health: #34d399;
   --trend-up: #7dd3fc;
   --trend-down: #fbbf24;
   --thermal-hot: #fb923c;
@@ -81,6 +83,13 @@ body {
   padding: 9px 14px;
 }
 
+.hud-brand-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
 .hud-title {
   margin: 0;
   font-size: 0.98rem;
@@ -89,9 +98,29 @@ body {
   color: var(--text-primary);
 }
 
+.resource-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.resource-pill {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  padding: 2px 8px;
+}
+
+.resource-pill strong {
+  color: var(--text-primary);
+  margin-left: 3px;
+}
+
 .hud-subtitle {
-  margin: 3px 0 0;
-  font-size: 0.77rem;
+  margin: 4px 0 0;
+  font-size: 0.76rem;
   font-family: var(--font-mono);
   color: var(--text-secondary);
 }
@@ -166,20 +195,133 @@ body {
 .seg-btn:focus-visible,
 .hud-action-btn:focus-visible,
 .inspector-close-btn:focus-visible,
-.neighbor-chip:focus-visible {
+.neighbor-chip:focus-visible,
+.seed-card:focus-visible,
+.plant-option-btn:focus-visible,
+.flora-btn:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
+.event-toast {
+  align-self: center;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 7px 14px;
+  font-size: 0.79rem;
+  color: var(--text-primary);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+.event-toast[data-kind='harvested'] {
+  border-color: rgba(246, 185, 76, 0.55);
+}
+
+.event-toast[data-kind='spread'] {
+  border-color: rgba(94, 194, 176, 0.55);
+}
+
+.event-toast[data-kind='withered'] {
+  border-color: rgba(248, 113, 113, 0.55);
+}
+
+.hud-bottom-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.seed-dock {
+  pointer-events: auto;
+  background: var(--surface-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 10px 12px;
+  max-width: 450px;
+}
+
+.seed-dock-cards {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.seed-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.seed-card:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.seed-card[aria-pressed='true'] {
+  border-color: var(--zone-twilight);
+  background: rgba(94, 194, 176, 0.14);
+}
+
+.seed-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.seed-card-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.15;
+}
+
+.seed-card-name {
+  font-size: 0.77rem;
+  font-weight: 600;
+}
+
+.seed-card-zone {
+  font-size: 0.66rem;
+  color: var(--text-secondary);
+}
+
+.seed-card-count {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.seed-dock-desc {
+  margin: 7px 0 0;
+  font-size: 0.73rem;
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+
 .inspector-panel {
   pointer-events: auto;
-  align-self: flex-end;
-  width: min(352px, calc(100vw - 32px));
+  width: min(360px, calc(100vw - 32px));
+  max-height: calc(100vh - 110px);
+  overflow-y: auto;
   background: var(--surface-panel);
   backdrop-filter: blur(10px);
   border: 1px solid var(--border-subtle);
   border-radius: 12px;
-  padding: 15px 16px;
+  padding: 14px 16px;
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.42);
 }
 
@@ -202,7 +344,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding-bottom: 11px;
+  padding-bottom: 10px;
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -220,7 +362,7 @@ body {
 .inspector-tile-id {
   margin: 0;
   font-family: var(--font-mono);
-  font-size: 1.06rem;
+  font-size: 1.04rem;
   font-weight: 600;
   color: var(--text-primary);
 }
@@ -237,7 +379,7 @@ body {
   justify-content: center;
   padding: 4px 10px;
   border-radius: 6px;
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   font-weight: 600;
   background: var(--zone-twilight);
   color: var(--zone-twilight-ink);
@@ -279,7 +421,11 @@ body {
 }
 
 .metric-block {
-  margin-top: 12px;
+  margin-top: 11px;
+}
+
+.metric-block--tight {
+  margin-top: 8px;
 }
 
 .metric-row {
@@ -287,7 +433,7 @@ body {
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 6px;
+  margin-bottom: 5px;
 }
 
 .metric-value-group {
@@ -297,12 +443,12 @@ body {
 }
 
 .metric-label {
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   color: var(--text-secondary);
 }
 
 .metric-value {
-  font-size: 0.84rem;
+  font-size: 0.82rem;
   font-weight: 600;
   color: var(--text-primary);
 }
@@ -312,7 +458,7 @@ body {
 }
 
 .thermal-tag {
-  font-size: 0.68rem;
+  font-size: 0.67rem;
   font-weight: 600;
   padding: 2px 6px;
   border-radius: 4px;
@@ -342,7 +488,7 @@ body {
 
 .rate-chip {
   font-family: var(--font-mono);
-  font-size: 0.7rem;
+  font-size: 0.69rem;
   color: var(--text-secondary);
 }
 
@@ -357,7 +503,7 @@ body {
 .exposure-track,
 .thermal-track {
   position: relative;
-  height: 10px;
+  height: 9px;
   border-radius: 5px;
   border: 1px solid rgba(255, 255, 255, 0.14);
 }
@@ -412,8 +558,8 @@ body {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 12px;
-  height: 12px;
+  width: 11px;
+  height: 11px;
   border-radius: 50%;
   background: #ffffff;
   border: 2px solid #0c121c;
@@ -424,18 +570,18 @@ body {
   display: flex;
   justify-content: space-between;
   margin-top: 4px;
-  font-size: 0.67rem;
+  font-size: 0.66rem;
   color: var(--text-secondary);
 }
 
 .metric-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 12px;
+  gap: 11px;
 }
 
 .meter-track {
-  height: 8px;
+  height: 7px;
   border-radius: 4px;
   background: rgba(255, 255, 255, 0.1);
   overflow: hidden;
@@ -455,9 +601,194 @@ body {
   background: var(--meter-nutrients);
 }
 
-.neighbors-block {
+.meter-fill--growth {
+  background: var(--meter-growth);
+}
+
+.meter-fill--health {
+  background: var(--meter-health);
+}
+
+.flora-block {
   margin-top: 12px;
   padding-top: 11px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.plant-options-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 7px;
+}
+
+.plant-option-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.plant-option-btn:hover:not(:disabled) {
+  border-color: var(--zone-twilight);
+  background: rgba(94, 194, 176, 0.12);
+}
+
+.plant-option-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.plant-option-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.plant-option-name {
+  font-weight: 600;
+}
+
+.suitability-pill {
+  font-size: 0.66rem;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.suitability-pill[data-tier='ideal'] {
+  background: rgba(118, 200, 147, 0.2);
+  color: #86efac;
+}
+
+.suitability-pill[data-tier='fair'] {
+  background: rgba(246, 185, 76, 0.2);
+  color: #fde68a;
+}
+
+.suitability-pill[data-tier='poor'] {
+  background: rgba(248, 113, 113, 0.2);
+  color: #fca5a5;
+}
+
+.plant-option-seed {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+.flora-occupied-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.flora-name-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.flora-name {
+  font-size: 0.88rem;
+  color: var(--text-primary);
+}
+
+.origin-tag {
+  font-size: 0.65rem;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(94, 194, 176, 0.16);
+  color: var(--zone-twilight);
+}
+
+.stage-badge {
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+}
+
+.stage-badge[data-stage='mature'] {
+  background: var(--zone-sunlit);
+  color: var(--zone-sunlit-ink);
+}
+
+.stage-badge[data-stage='withered'] {
+  background: rgba(248, 113, 113, 0.22);
+  color: #fecaca;
+}
+
+.stress-banner {
+  margin: 8px 0 2px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  background: rgba(251, 146, 60, 0.14);
+  border: 1px solid rgba(251, 146, 60, 0.35);
+  color: #fed7aa;
+  font-size: 0.74rem;
+  line-height: 1.35;
+}
+
+.spread-note {
+  margin: 7px 0 0;
+  font-size: 0.72rem;
+  color: var(--zone-twilight);
+}
+
+.flora-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.flora-btn {
+  flex: 1;
+  min-height: 36px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.flora-btn--harvest {
+  background: var(--zone-sunlit);
+  border-color: var(--zone-sunlit);
+  color: var(--zone-sunlit-ink);
+}
+
+.flora-btn--harvest:hover {
+  background: #fbd07c;
+}
+
+.flora-btn--remove {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-primary);
+}
+
+.flora-btn--remove:hover {
+  border-color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.neighbors-block {
+  margin-top: 11px;
+  padding-top: 10px;
   border-top: 1px solid var(--border-subtle);
 }
 
@@ -465,7 +796,7 @@ body {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 7px;
+  margin-top: 6px;
 }
 
 .neighbor-chip {
@@ -476,7 +807,7 @@ body {
   background: rgba(255, 255, 255, 0.05);
   color: var(--text-primary);
   font-family: var(--font-mono);
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   cursor: pointer;
 }
 
@@ -485,15 +816,31 @@ body {
   background: rgba(246, 185, 76, 0.14);
 }
 
-@media (max-width: 680px) {
+@media (max-width: 780px) {
   #hud-root {
-    padding: 12px;
+    padding: 10px;
+  }
+
+  .hud-bottom-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .seed-dock {
+    max-width: none;
+  }
+
+  .seed-dock-desc {
+    display: none;
   }
 
   .seg-btn,
   .hud-action-btn,
   .inspector-close-btn,
-  .neighbor-chip {
+  .neighbor-chip,
+  .plant-option-btn,
+  .flora-btn {
     min-height: 40px;
   }
 
@@ -504,6 +851,6 @@ body {
 
   .inspector-panel {
     width: 100%;
-    align-self: stretch;
+    max-height: 48vh;
   }
 }

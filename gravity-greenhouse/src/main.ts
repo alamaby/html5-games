@@ -22,6 +22,9 @@ function bootstrap(): void {
     onTelemetryUpdate: (telemetry) => {
       hud?.updateGlobalTelemetry(telemetry);
     },
+    onFloraEvent: (event) => {
+      hud?.showEventToast(event);
+    },
   });
 
   hud = new TileInspectorHud(hudRoot, engine.getTileCount(), {
@@ -42,6 +45,18 @@ function bootstrap(): void {
     },
     onSelectOverlay: (mode) => {
       engine.setOverlayMode(mode);
+    },
+    onSelectSpecies: (species) => {
+      engine.selectSpecies(species);
+    },
+    onPlant: (tileId, species) => {
+      engine.plantOnTile(tileId, species);
+    },
+    onHarvest: (tileId) => {
+      engine.harvestTile(tileId);
+    },
+    onRemovePlant: (tileId) => {
+      engine.removeOrCompostTile(tileId);
     },
   });
 

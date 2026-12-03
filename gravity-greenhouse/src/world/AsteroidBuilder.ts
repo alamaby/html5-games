@@ -173,6 +173,7 @@ export class AsteroidBuilder {
         thermalState: classifyThermalState(initialTemperature),
         solarExposure: initialExposure,
         zone: classifySolarZone(initialExposure),
+        plant: null,
       };
 
       // Variasi halus warna batuan awal per-tile (diperbarui secara dinamis oleh AsteroidSurfaceVisualizer).

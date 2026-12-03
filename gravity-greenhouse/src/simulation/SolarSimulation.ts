@@ -59,6 +59,18 @@ export class SolarSimulation {
       moistureRate: tile.moistureRate,
       nutrients: tile.nutrients,
       neighborIds: tile.neighborIds,
+      plant: tile.plant
+        ? {
+            species: tile.plant.species,
+            growth: tile.plant.growth,
+            health: tile.plant.health,
+            stage: tile.plant.stage,
+            suitability: tile.plant.suitability,
+            stressReason: tile.plant.stressReason,
+            spreadTimer: tile.plant.spreadTimer,
+            origin: tile.plant.origin,
+          }
+        : null,
     };
   }
 
