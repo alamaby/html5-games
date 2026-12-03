@@ -19,6 +19,9 @@ function bootstrap(): void {
     onTileUpdate: (snapshot) => {
       hud?.updateLiveMetrics(snapshot);
     },
+    onTelemetryUpdate: (telemetry) => {
+      hud?.updateGlobalTelemetry(telemetry);
+    },
   });
 
   hud = new TileInspectorHud(hudRoot, engine.getTileCount(), {
@@ -30,6 +33,15 @@ function bootstrap(): void {
     },
     onResetOrientation: () => {
       engine.resetOrientation();
+    },
+    onTogglePause: () => {
+      engine.togglePaused();
+    },
+    onSelectSpeed: (speed) => {
+      engine.setSpeed(speed);
+    },
+    onSelectOverlay: (mode) => {
+      engine.setOverlayMode(mode);
     },
   });
 

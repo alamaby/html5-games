@@ -53,7 +53,10 @@ export class SolarSimulation {
       id: tile.id,
       solarExposure: tile.solarExposure,
       zone: tile.zone,
+      temperature: tile.temperature,
+      thermalState: tile.thermalState,
       moisture: tile.moisture,
+      moistureRate: tile.moistureRate,
       nutrients: tile.nutrients,
       neighborIds: tile.neighborIds,
     };

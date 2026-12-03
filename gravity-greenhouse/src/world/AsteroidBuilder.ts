@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { classifyThermalState } from '../simulation/EnvironmentSimulation';
 import { classifySolarZone } from '../simulation/SolarSimulation';
 import type { TileState } from '../simulation/types';
 
@@ -156,28 +157,31 @@ export class AsteroidBuilder {
       const nutrients = Math.round(THREE.MathUtils.clamp((nutrientsRaw * 0.5 + 0.5) * 85 + 10, 5, 95));
 
       const initialExposure = 0;
+      const rockJitter = 0.94 + (((tileId * 37) % 13) / 13) * 0.12;
+      const initialTemperature = 14;
       tiles[tileId] = {
         id: tileId,
         vertices: [v0, v1, v2],
         localCenter,
         localNormal,
         neighborIds,
+        rockJitter,
         moisture,
+        moistureRate: 0,
         nutrients,
+        temperature: initialTemperature,
+        thermalState: classifyThermalState(initialTemperature),
         solarExposure: initialExposure,
         zone: classifySolarZone(initialExposure),
       };
 
-      // Variasi halus warna batuan per-tile berdasarkan kelembapan & nutrien
-      // agar tiap facet low-poly memiliki karakter permukaan tanpa mengganggu pencahayaan terminator.
+      // Variasi halus warna batuan awal per-tile (diperbarui secara dinamis oleh AsteroidSurfaceVisualizer).
       const moistureFactor = moisture / 100;
       const nutrientFactor = nutrients / 100;
       tileColor.copy(baseRockColor);
       tileColor.lerp(moistRockColor, moistureFactor * 0.32);
       tileColor.lerp(mineralTintColor, nutrientFactor * 0.25);
-
-      const jitter = 0.94 + (((tileId * 37) % 13) / 13) * 0.12;
-      tileColor.multiplyScalar(jitter);
+      tileColor.multiplyScalar(rockJitter);
 
       for (let corner = 0; corner < 3; corner++) {
         const cOffset = (baseVertex + corner) * 3;

@@ -45,14 +45,16 @@ gravity-greenhouse/
     │   ├── TrackballRotator.ts      # Rotasi asteroid berbasis quaternion trackball + zoom
     │   └── TilePicker.ts            # Raycasting hover & click dengan pemisahan drag vs click
     ├── world/
-    │   ├── AsteroidBuilder.ts       # Geometri Icosahedron detail 2, displacement, adjacency graph
-    │   ├── TileHighlightOverlay.ts  # Visual highlight hover & selected anti z-fighting
-    │   └── Starfield.ts             # Latar belakang starfield prosedural berbasis Points
+    │   ├── AsteroidBuilder.ts           # Geometri Icosahedron detail 2, displacement, adjacency graph
+    │   ├── AsteroidSurfaceVisualizer.ts # Pewarnaan vertex dinamis (Natural, Moisture, Temp, Nutrients)
+    │   ├── TileHighlightOverlay.ts      # Visual highlight hover & selected anti z-fighting
+    │   └── Starfield.ts                 # Latar belakang starfield prosedural berbasis Points
     ├── simulation/
-    │   ├── types.ts                 # Kontrak tipe data Tile, SolarZone, Snapshot simulasi
-    │   └── SolarSimulation.ts       # Kalkulasi solarExposure, klasifikasi zona, update state
+    │   ├── types.ts                     # Kontrak tipe data Tile, SolarZone, SurfaceOverlayMode, Snapshot
+    │   ├── SolarSimulation.ts           # Kalkulasi solarExposure & klasifikasi zona surya
+    │   └── EnvironmentSimulation.ts     # Dinamika suhu, evaporasi, kondensasi es, difusi, & nutrien
     └── ui/
-        └── TileInspectorHud.ts      # HUD inspektor tile, empty state, & kontrol aksesibel
+        └── TileInspectorHud.ts          # HUD inspektor tile, kontrol kecepatan/pause, & mode overlay
 ```
 
 ### Diagram Arsitektur & Alur Data
@@ -138,17 +140,42 @@ flowchart LR
   - **Moisture** (`0%`–`100%`) dan **Nutrients** (`0%`–`100%`) dengan bar terukur.
 - Menyediakan *empty state* instruktif saat belum ada tile terpilih, tombol tutup yang aksesibel lewat keyboard (`Tab`/`Enter`/`Escape`), serta tombol reset orientasi asteroid.
 
+### 4.7 Dinamika Lingkungan Fase 2 (`src/simulation/EnvironmentSimulation.ts`)
+- Simulasi berjalan dengan **fixed timestep** (`FIXED_DT = 0.1s` / 10 Hz) yang dikalikan `simSpeed` (`0` saat pause, `1x`, `2x`, `4x`) dan dibatasi maks 5 sub-step per frame agar tidak terjadi *spiral of death* saat tab sempat tidak aktif.
+- Menggunakan **double buffer** (`nextTemperature`, `nextMoisture`, `nextNutrients`) sehingga perhitungan difusi antar `neighborIds` bersifat independen terhadap urutan indeks tile.
+- **Model Termal (`temperature`: `-80°C` s.d. `+80°C`)**:
+  - Suhu target keseimbangan dipetakan linear terhadap `solarExposure`: `-58°C` pada `-1.0` (*Dark*), `+14°C` pada `0.0` (*Terminator*), hingga `+62°C` pada `+1.0` (*Sunlit*).
+  - Inersia termal membuat suhu mengejar target secara eksponensial (`thermalRate = 0.26 /s`), plus konduksi termal halus antar tile bertetangga.
+- **Model Hidrologi (`moisture`: `0%`–`100%`)**:
+  - **Evaporasi (Panas / Sunlit)**: Saat `temperature > 20°C`, air menguap proporsional terhadap kelebihan suhu dan ketersediaan air permukaan.
+  - **Kondensasi Es (Dingin / Dark)**: Saat `temperature < -12°C`, uap sisa & embun beku berkondensasi secara bertahap hingga batas alami `92%`.
+  - **Difusi Lateral Berbasis Pencairan (*Thaw-Gated Graph Laplacian*)**: Air berpindah dari tile lebih basah ke tile tetangga (`neighborIds`) hanya bila kedua tile tidak membeku keras (`temperature > -15°C`). Dengan demikian, pemain dapat mengumpulkan es di sisi *Dark*, lalu memutarnya ke zona *Twilight* agar mencair dan merembes ke tile sekitarnya.
+- **Model Nutrien (`nutrients`: `0%`–`100%`)**:
+  - Pada kondisi lembap & hangat seimbang (`5°C..35°C`, `moisture >= 25%`), pelapukan mineral dan siklus mikroba memulihkan nutrien secara perlahan menuju garis dasar sehat `68%`.
+  - Pada panas ekstrem dan kering (`temperature > 46°C`, `moisture < 15%`), tanah mengalami degradasi (*scorching*) hingga batas minimum `10%`.
+
+### 4.8 Visualisasi Permukaan Dinamis (`src/world/AsteroidSurfaceVisualizer.ts`)
+- Memperbarui buffer atribut `color` pada geometri asteroid (`180 tile × 3 vertex = 540 vertex`) secara *zero-allocation* setiap kali tick simulasi selesai atau saat pemain mengganti mode overlay.
+- Mendukung 4 mode tampilan:
+  1. `Natural`: Kombinasi visual suhu, kelembapan, dan nutrien (es biru pucat saat beku-basah, tanah subur gelap-lembap saat hangat-basah, batu terakota kering saat terpanggang panas).
+  2. `Moisture`: Peta warna kelembapan dari cokelat kering ke biru jenuh.
+  3. `Temperature`: Peta warna termal dari biru kriogenik ke merah-oranye panas.
+  4. `Nutrients`: Peta warna kesuburan tanah dari abu tandus ke hijau subur.
+
+> **Analisis Stabilitas Numerik & Limitasi Fase 2:**
+> Untuk skema difusi eksplisit pada graf berderajat `d = 3`, syarat kestabilan numerik adalah `diffusionRate * FIXED_DT * d < 0.5`. Dengan `diffusionRate = 0.24` dan `FIXED_DT = 0.1`, nilai `0.24 × 0.1 × 3 = 0.072` jauh di bawah batas `0.5`, sehingga simulasi dijamin bebas osilasi. Limitasi yang disadari: saat kecepatan `4x` tanpa rotasi pemain, sisi *Sunlit* akan mengering cukup cepat dalam ~30–40 detik — ini memang disengaja untuk melatih pemain memutar asteroid secara berkala sebelum flora hadir di Fase 3.
+
 ---
 
 ## 5. Roadmap Bertahap
 
 | Fase | Ruang Lingkup | Status |
 |---|---|---|
-| **Fase 1** | Fondasi Vite+TS+Three.js, `AsteroidBuilder` (180 tile, adjacency), kamera terkunci *terminator*, *quaternion trackball* + zoom, starfield, raycasting hover/klik, HUD inspektor real-time. | **Implementasi Saat Ini** |
-| **Fase 2** | Dinamika lingkungan (penguapan *moisture* di Sunlit, kondensasi es di Dark, difusi antar `neighborIds`, pewarnaan vertex dinamis berdasar kelembapan/suhu). | Menunggu Fase 1 |
-| **Fase 3** | Flora prosedural *low-poly* (spesies tanaman Sun-lover, Twilight-moss, Frost-fern), sistem tanam/panen, pertumbuhan berbasis kondisi tile, dan penyebaran benih ke tetangga. | Direncanakan |
+| **Fase 1** | Fondasi Vite+TS+Three.js, `AsteroidBuilder` (180 tile, adjacency), kamera terkunci *terminator*, *quaternion trackball* + zoom, starfield, raycasting hover/klik, HUD inspektor real-time. | **Selesai** |
+| **Fase 2** | Dinamika lingkungan (inersia termal, evaporasi di Sunlit, kondensasi es di Dark, difusi lateral *thaw-gated* antar `neighborIds`, siklus nutrien, pewarnaan vertex dinamis 4 mode, kontrol waktu simulasi). | **Implementasi Saat Ini** |
+| **Fase 3** | Flora prosedural *low-poly* (spesies tanaman Sun-lover, Twilight-moss, Frost-fern), sistem tanam/panen, pertumbuhan berbasis kondisi tile, dan penyebaran benih ke tetangga. | Menunggu Fase 2 |
 | **Fase 4** | Struktur rumah kaca prosedural (kubah kaca, cermin surya, penampung air), sumber daya, misi/ekosistem seimbang, dan audio prosedural Web Audio API. | Direncanakan |
 
 > **Risiko Teknis yang Perlu Diwaspadai di Fase Mendatang:**
-> - Pada Fase 2–3, pembaruan warna vertex seluruh 180 tile setiap tick ringan (~540 vertex), namun pertumbuhan ratusan objek flora prosedural sebaiknya memanfaatkan `InstancedMesh` atau *geometry merging* per spesies agar *draw call* tetap rendah.
-> - Nilai `moisture` dan `nutrients` saat ini statis (hanya diinisialisasi deterministik di Fase 1) sehingga perubahan simulasi per-detik belum aktif sampai Fase 2 diimplementasikan.
+> - Pada Fase 3, penambahan ratusan objek flora prosedural sebaiknya memanfaatkan `InstancedMesh` atau *geometry merging* per spesies agar *draw call* tetap rendah.
+> - Keseimbangan laju evaporasi vs kondensasi di Fase 2 mungkin perlu di-tuning ulang setelah konsumsi air oleh tanaman ditambahkan pada Fase 3.

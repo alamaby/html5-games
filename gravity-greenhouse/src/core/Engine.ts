@@ -1,7 +1,14 @@
 import * as THREE from 'three';
+import { EnvironmentSimulation } from '../simulation/EnvironmentSimulation';
 import { SolarSimulation } from '../simulation/SolarSimulation';
-import type { TileSnapshot } from '../simulation/types';
+import type {
+  GlobalTelemetry,
+  SimulationSpeed,
+  SurfaceOverlayMode,
+  TileSnapshot,
+} from '../simulation/types';
 import { AsteroidBuilder, type AsteroidBuildResult } from '../world/AsteroidBuilder';
+import { AsteroidSurfaceVisualizer } from '../world/AsteroidSurfaceVisualizer';
 import { Starfield } from '../world/Starfield';
 import { TileHighlightOverlay } from '../world/TileHighlightOverlay';
 import { TilePicker } from './TilePicker';
@@ -10,6 +17,7 @@ import { TrackballRotator } from './TrackballRotator';
 export interface EngineCallbacks {
   onSelectionChange?: (snapshot: TileSnapshot | null) => void;
   onTileUpdate?: (snapshot: TileSnapshot) => void;
+  onTelemetryUpdate?: (telemetry: GlobalTelemetry) => void;
 }
 
 /**
@@ -19,6 +27,8 @@ export interface EngineCallbacks {
  */
 export const SUN_DIRECTION = new THREE.Vector3(1, 0, 0);
 
+const TELEMETRY_INTERVAL_SEC = 0.2;
+
 export class Engine {
   private readonly canvas: HTMLCanvasElement;
   private readonly renderer: THREE.WebGLRenderer;
@@ -27,14 +37,17 @@ export class Engine {
   private readonly timer: THREE.Timer;
 
   private readonly asteroid: AsteroidBuildResult;
+  private readonly surfaceVisualizer: AsteroidSurfaceVisualizer;
   private readonly starfield: Starfield;
   private readonly highlightOverlay: TileHighlightOverlay;
-  private readonly simulation: SolarSimulation;
+  private readonly solarSimulation: SolarSimulation;
+  private readonly environmentSimulation: EnvironmentSimulation;
   private readonly rotator: TrackballRotator;
   private readonly picker: TilePicker;
   private readonly callbacks: EngineCallbacks;
 
   private selectedTileId: number | null = null;
+  private telemetryElapsed = 0;
   private readonly handleResize: () => void;
 
   constructor(canvas: HTMLCanvasElement, callbacks: EngineCallbacks = {}) {
@@ -82,8 +95,17 @@ export class Engine {
     this.highlightOverlay = new TileHighlightOverlay(this.asteroid.tiles);
     this.asteroid.group.add(this.highlightOverlay.group);
 
-    this.simulation = new SolarSimulation(this.asteroid.tiles, SUN_DIRECTION);
-    this.simulation.updateSolarExposure(this.asteroid.group.quaternion);
+    this.solarSimulation = new SolarSimulation(this.asteroid.tiles, SUN_DIRECTION);
+    this.solarSimulation.updateSolarExposure(this.asteroid.group.quaternion);
+
+    this.environmentSimulation = new EnvironmentSimulation(this.asteroid.tiles);
+    this.environmentSimulation.seedInitialThermalEquilibrium();
+
+    this.surfaceVisualizer = new AsteroidSurfaceVisualizer(
+      this.asteroid.mesh.geometry,
+      this.asteroid.tiles,
+    );
+    this.surfaceVisualizer.updateColors();
 
     this.rotator = new TrackballRotator(this.canvas, this.asteroid.group, this.camera, {
       minDistance: 4.0,
@@ -132,25 +154,38 @@ export class Engine {
     this.scene.add(sunLight);
     this.scene.add(sunLight.target);
 
-    // Cahaya lingkungan gelap kebiruan berintensitas sangat rendah agar siluet sisi Dark
-    // tetap dapat dikenali untuk interaksi klik tanpa mengaburkan batas siang-malam.
-    const starlightFill = new THREE.HemisphereLight(0x5271a8, 0x101829, 0.24);
+    // Cahaya lingkungan gelap kebiruan berintensitas rendah agar siluet sisi Dark & lapisan es
+    // tetap dapat dikenali saat interaksi tanpa mengaburkan batas siang-malam.
+    const starlightFill = new THREE.HemisphereLight(0x5271a8, 0x101829, 0.28);
     this.scene.add(starlightFill);
   }
 
   public start(): void {
+    this.emitTelemetry();
+
     this.renderer.setAnimationLoop(() => {
       this.timer.update();
       const dt = this.timer.getDelta();
 
       this.rotator.update(dt);
-      this.simulation.updateSolarExposure(this.asteroid.group.quaternion);
+      this.solarSimulation.updateSolarExposure(this.asteroid.group.quaternion);
+
+      const envTicked = this.environmentSimulation.update(dt);
+      if (envTicked) {
+        this.surfaceVisualizer.updateColors();
+      }
 
       if (this.selectedTileId !== null) {
-        const snapshot = this.simulation.getTileSnapshot(this.selectedTileId);
+        const snapshot = this.solarSimulation.getTileSnapshot(this.selectedTileId);
         if (snapshot) {
           this.callbacks.onTileUpdate?.(snapshot);
         }
+      }
+
+      this.telemetryElapsed += dt;
+      if (this.telemetryElapsed >= TELEMETRY_INTERVAL_SEC) {
+        this.telemetryElapsed = 0;
+        this.emitTelemetry();
       }
 
       this.renderer.render(this.scene, this.camera);
@@ -158,30 +193,65 @@ export class Engine {
   }
 
   public selectTile(tileId: number | null): void {
-    if (tileId !== null && (tileId < 0 || tileId >= this.simulation.getTileCount())) {
+    if (tileId !== null && (tileId < 0 || tileId >= this.solarSimulation.getTileCount())) {
       return;
     }
 
     this.selectedTileId = tileId;
     this.highlightOverlay.setSelectedTile(tileId);
 
-    const snapshot = tileId !== null ? this.simulation.getTileSnapshot(tileId) : null;
+    const snapshot = tileId !== null ? this.solarSimulation.getTileSnapshot(tileId) : null;
     this.callbacks.onSelectionChange?.(snapshot);
   }
 
   public resetOrientation(): void {
     this.rotator.resetView();
-    this.simulation.updateSolarExposure(this.asteroid.group.quaternion);
+    this.solarSimulation.updateSolarExposure(this.asteroid.group.quaternion);
     if (this.selectedTileId !== null) {
-      const snapshot = this.simulation.getTileSnapshot(this.selectedTileId);
+      const snapshot = this.solarSimulation.getTileSnapshot(this.selectedTileId);
       if (snapshot) {
         this.callbacks.onTileUpdate?.(snapshot);
       }
     }
+    this.emitTelemetry();
+  }
+
+  public togglePaused(): boolean {
+    const paused = this.environmentSimulation.togglePaused();
+    this.emitTelemetry();
+    return paused;
+  }
+
+  public setSpeed(speed: SimulationSpeed): void {
+    this.environmentSimulation.setSpeed(speed);
+    this.environmentSimulation.setPaused(false);
+    this.emitTelemetry();
+  }
+
+  public setOverlayMode(mode: SurfaceOverlayMode): void {
+    this.surfaceVisualizer.setMode(mode);
+    this.emitTelemetry();
+  }
+
+  public getTelemetry(): GlobalTelemetry {
+    const averages = this.environmentSimulation.getAverages();
+    return {
+      averageMoisture: averages.moisture,
+      averageTemperature: averages.temperature,
+      averageNutrients: averages.nutrients,
+      zoneCounts: this.solarSimulation.getZoneCounts(),
+      isPaused: this.environmentSimulation.getPaused(),
+      speed: this.environmentSimulation.getSpeed(),
+      overlayMode: this.surfaceVisualizer.getMode(),
+    };
+  }
+
+  private emitTelemetry(): void {
+    this.callbacks.onTelemetryUpdate?.(this.getTelemetry());
   }
 
   public getTileCount(): number {
-    return this.simulation.getTileCount();
+    return this.solarSimulation.getTileCount();
   }
 
   public dispose(): void {
