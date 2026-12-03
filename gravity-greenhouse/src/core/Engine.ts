@@ -1,0 +1,203 @@
+import * as THREE from 'three';
+import { SolarSimulation } from '../simulation/SolarSimulation';
+import type { TileSnapshot } from '../simulation/types';
+import { AsteroidBuilder, type AsteroidBuildResult } from '../world/AsteroidBuilder';
+import { Starfield } from '../world/Starfield';
+import { TileHighlightOverlay } from '../world/TileHighlightOverlay';
+import { TilePicker } from './TilePicker';
+import { TrackballRotator } from './TrackballRotator';
+
+export interface EngineCallbacks {
+  onSelectionChange?: (snapshot: TileSnapshot | null) => void;
+  onTileUpdate?: (snapshot: TileSnapshot) => void;
+}
+
+/**
+ * Arah matahari tetap datang dari sisi kanan (+X).
+ * Kamera terkunci di sumbu +Z menghadap asal (0, 0, 0), sehingga garis batas
+ * siang-malam (terminator, x = 0) membelah asteroid tepat di tengah layar.
+ */
+export const SUN_DIRECTION = new THREE.Vector3(1, 0, 0);
+
+export class Engine {
+  private readonly canvas: HTMLCanvasElement;
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene: THREE.Scene;
+  private readonly camera: THREE.PerspectiveCamera;
+  private readonly timer: THREE.Timer;
+
+  private readonly asteroid: AsteroidBuildResult;
+  private readonly starfield: Starfield;
+  private readonly highlightOverlay: TileHighlightOverlay;
+  private readonly simulation: SolarSimulation;
+  private readonly rotator: TrackballRotator;
+  private readonly picker: TilePicker;
+  private readonly callbacks: EngineCallbacks;
+
+  private selectedTileId: number | null = null;
+  private readonly handleResize: () => void;
+
+  constructor(canvas: HTMLCanvasElement, callbacks: EngineCallbacks = {}) {
+    this.canvas = canvas;
+    this.callbacks = callbacks;
+
+    this.renderer = new THREE.WebGLRenderer({
+      canvas: this.canvas,
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x060911);
+
+    // Kamera terkunci pada sumbu +Z menatap garis terminator di pusat asteroid.
+    this.camera = new THREE.PerspectiveCamera(
+      44,
+      window.innerWidth / Math.max(window.innerHeight, 1),
+      0.1,
+      300,
+    );
+    this.camera.position.set(0, 0, 6.8);
+    this.camera.lookAt(0, 0, 0);
+
+    this.setupLighting();
+
+    this.starfield = new Starfield(101);
+    this.scene.add(this.starfield.group);
+
+    this.asteroid = AsteroidBuilder.build({
+      radius: 2.0,
+      detail: 2,
+      seed: 42,
+      displacementAmplitude: 0.17,
+    });
+    this.scene.add(this.asteroid.group);
+
+    this.highlightOverlay = new TileHighlightOverlay(this.asteroid.tiles);
+    this.asteroid.group.add(this.highlightOverlay.group);
+
+    this.simulation = new SolarSimulation(this.asteroid.tiles, SUN_DIRECTION);
+    this.simulation.updateSolarExposure(this.asteroid.group.quaternion);
+
+    this.rotator = new TrackballRotator(this.canvas, this.asteroid.group, this.camera, {
+      minDistance: 4.0,
+      maxDistance: 11.5,
+      rotateSpeed: 1.15,
+      inertiaDamping: 5.5,
+    });
+
+    this.picker = new TilePicker(this.canvas, this.camera, this.asteroid.mesh, {
+      onHover: (tileId) => {
+        this.highlightOverlay.setHoveredTile(tileId);
+      },
+      onSelect: (tileId) => {
+        this.selectTile(tileId);
+      },
+    });
+
+    this.timer = new THREE.Timer();
+    this.timer.connect(document);
+
+    this.handleResize = () => {
+      const width = window.innerWidth;
+      const height = Math.max(window.innerHeight, 1);
+      this.camera.aspect = width / height;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      this.renderer.setSize(width, height, false);
+    };
+    window.addEventListener('resize', this.handleResize);
+  }
+
+  private setupLighting(): void {
+    const sunLight = new THREE.DirectionalLight(0xfff1d6, 3.2);
+    sunLight.position.copy(SUN_DIRECTION).multiplyScalar(20);
+    sunLight.target.position.set(0, 0, 0);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(1024, 1024);
+    sunLight.shadow.camera.near = 10;
+    sunLight.shadow.camera.far = 32;
+    sunLight.shadow.camera.left = -3.8;
+    sunLight.shadow.camera.right = 3.8;
+    sunLight.shadow.camera.top = 3.8;
+    sunLight.shadow.camera.bottom = -3.8;
+    sunLight.shadow.bias = -0.0005;
+
+    this.scene.add(sunLight);
+    this.scene.add(sunLight.target);
+
+    // Cahaya lingkungan gelap kebiruan berintensitas sangat rendah agar siluet sisi Dark
+    // tetap dapat dikenali untuk interaksi klik tanpa mengaburkan batas siang-malam.
+    const starlightFill = new THREE.HemisphereLight(0x5271a8, 0x101829, 0.24);
+    this.scene.add(starlightFill);
+  }
+
+  public start(): void {
+    this.renderer.setAnimationLoop(() => {
+      this.timer.update();
+      const dt = this.timer.getDelta();
+
+      this.rotator.update(dt);
+      this.simulation.updateSolarExposure(this.asteroid.group.quaternion);
+
+      if (this.selectedTileId !== null) {
+        const snapshot = this.simulation.getTileSnapshot(this.selectedTileId);
+        if (snapshot) {
+          this.callbacks.onTileUpdate?.(snapshot);
+        }
+      }
+
+      this.renderer.render(this.scene, this.camera);
+    });
+  }
+
+  public selectTile(tileId: number | null): void {
+    if (tileId !== null && (tileId < 0 || tileId >= this.simulation.getTileCount())) {
+      return;
+    }
+
+    this.selectedTileId = tileId;
+    this.highlightOverlay.setSelectedTile(tileId);
+
+    const snapshot = tileId !== null ? this.simulation.getTileSnapshot(tileId) : null;
+    this.callbacks.onSelectionChange?.(snapshot);
+  }
+
+  public resetOrientation(): void {
+    this.rotator.resetView();
+    this.simulation.updateSolarExposure(this.asteroid.group.quaternion);
+    if (this.selectedTileId !== null) {
+      const snapshot = this.simulation.getTileSnapshot(this.selectedTileId);
+      if (snapshot) {
+        this.callbacks.onTileUpdate?.(snapshot);
+      }
+    }
+  }
+
+  public getTileCount(): number {
+    return this.simulation.getTileCount();
+  }
+
+  public dispose(): void {
+    this.renderer.setAnimationLoop(null);
+    window.removeEventListener('resize', this.handleResize);
+    this.timer.dispose();
+    this.rotator.dispose();
+    this.picker.dispose();
+    this.highlightOverlay.dispose();
+    this.starfield.dispose();
+
+    this.asteroid.mesh.geometry.dispose();
+    this.asteroid.mesh.material.dispose();
+    this.asteroid.tileEdges.geometry.dispose();
+    this.asteroid.tileEdges.material.dispose();
+
+    this.renderer.dispose();
+  }
+}
